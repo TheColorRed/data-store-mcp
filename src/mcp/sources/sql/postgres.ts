@@ -1,6 +1,123 @@
 import { Client, type ClientConfig } from 'pg';
 import { SqlDataSource, type DatabasePayloadBase, type PayloadDescription } from '../../database-source.js';
 
+function generateShowCreateTable(tableName: string, schemaName: string = 'public') {
+  return `WITH vars AS (
+    SELECT
+        '${schemaName}'::text AS target_schema, -- Set your SCHEMA name here
+        '${tableName}'::text AS target_table     -- Set your TABLE name here
+),
+table_info AS (
+    SELECT
+        (target_schema || '.' || target_table)::regclass AS table_oid,
+        target_schema AS schema_name,
+        target_table AS table_name
+    FROM vars
+),
+column_data AS (
+    SELECT
+        a.attname AS col_name,
+        format_type(a.atttypid, a.atttypmod) AS data_type,
+        CASE
+            WHEN a.attnotnull THEN 'NOT NULL'
+            ELSE 'NULL'
+        END AS null_status,
+        COALESCE(
+            'DEFAULT ' || pg_get_expr(d.adbin, d.adrelid),
+            ''
+        ) AS def_value,
+        a.attnum,
+        pg_catalog.col_description(
+            table_info.table_oid,
+            a.attnum
+        ) AS col_comment
+    FROM pg_catalog.pg_attribute AS a
+    CROSS JOIN table_info
+    LEFT JOIN pg_catalog.pg_attrdef AS d
+        ON a.attrelid = d.adrelid
+        AND a.attnum = d.adnum
+    WHERE a.attrelid = table_info.table_oid
+        AND a.attnum > 0
+        AND NOT a.attisdropped
+    ORDER BY a.attnum
+),
+constraint_data AS (
+    SELECT
+        '    CONSTRAINT '
+        || conname
+        || ' '
+        || pg_get_constraintdef(oid) AS con_definition
+    FROM pg_catalog.pg_constraint
+    CROSS JOIN table_info
+    WHERE conrelid = table_info.table_oid
+        AND contype IN ('p', 'f', 'u', 'c')
+),
+-- Combine columns and constraints safely into individual rows.
+table_lines AS (
+    SELECT
+        '    '
+        || quote_ident(col_name)
+        || ' '
+        || data_type
+        || ' '
+        || null_status
+        || ' '
+        || def_value AS line
+    FROM column_data
+
+    UNION ALL
+
+    SELECT
+        con_definition
+    FROM constraint_data
+),
+-- Aggregate table body first so it never multiplies.
+aggregated_table_body AS (
+    SELECT
+        string_agg(line, ',' || chr(10)) AS body_text
+    FROM table_lines
+),
+-- Aggregate column comments first so they never multiply.
+aggregated_comments AS (
+    SELECT
+        string_agg(
+            'COMMENT ON COLUMN '
+            || quote_ident(table_info.schema_name)
+            || '.'
+            || quote_ident(table_info.table_name)
+            || '.'
+            || quote_ident(col_name)
+            || ' IS '
+            || quote_literal(col_comment)
+            || ';',
+            chr(10)
+        ) AS comments_text
+    FROM column_data
+    CROSS JOIN table_info
+    WHERE col_comment IS NOT NULL
+)
+-- Bring it all together safely: one row joined to one row.
+SELECT
+    'CREATE TABLE '
+    || quote_ident(vars.target_schema)
+    || '.'
+    || quote_ident(vars.target_table)
+    || ' ('
+    || chr(10)
+    || aggregated_table_body.body_text
+    || chr(10)
+    || ');'
+    || COALESCE(
+        chr(10)
+        || chr(10)
+        || aggregated_comments.comments_text,
+        ''
+    ) AS show_create_table
+FROM vars
+CROSS JOIN aggregated_table_body
+CROSS JOIN aggregated_comments;`;
+}
+
 /**
  * Postgres data source implementation using `pg`.
  *
@@ -85,6 +202,11 @@ export class Postgres extends SqlDataSource {
     const result = await this.runQuery(this.payload.sql);
     return result;
   }
+  async #getShowCreateTable(tableName: string, schemaName: string = 'public') {
+    const result = await this.connection.query(generateShowCreateTable(tableName, schemaName));
+    const tableResult = this.buildSchemaResult([result], [[true, 'table']], res => res.rows);
+    return tableResult?.['table']?.[0] ?? {};
+  }
   /**
    * Return column and index information for a given table.
    */
@@ -132,20 +254,81 @@ export class Postgres extends SqlDataSource {
       );
     }
 
+    const currentSchema = await this.connection.query('SELECT current_schema()');
+    const schemaName = currentSchema.rows[0].current_schema;
+
+    // If a specific relation name is provided, return its create statement.
+    // Otherwise, return the create statements for all supported objects in the current schema.
     if (tableName) {
-      const [columns, indexes] = await Promise.all([
-        this.connection.query('SELECT * FROM information_schema.columns WHERE table_name = $1', [tableName]),
-        this.connection.query('SELECT * FROM pg_indexes WHERE tablename = $1', [tableName]),
-      ]);
-      return { columns, indexes };
-    } else {
-      // get everything
-      const [columns, indexes] = await Promise.all([
-        this.connection.query('SELECT * FROM information_schema.columns'),
-        this.connection.query('SELECT * FROM pg_indexes'),
-      ]);
-      return { columns, indexes };
+      const relation = await this.connection.query(
+        `SELECT c.oid, c.relkind
+         FROM pg_class c
+         JOIN pg_namespace n ON n.oid = c.relnamespace
+         WHERE n.nspname = $1 AND c.relname = $2 AND c.relkind IN ('r', 'p', 'v', 'm')`,
+        [schemaName, tableName],
+      );
+      const relationType = relation.rows[0]?.relkind;
+      if (relationType === 'v' || relationType === 'm') {
+        const createView = await this.connection.query(
+          `SELECT
+             CASE WHEN $3 = 'm' THEN 'CREATE MATERIALIZED VIEW ' ELSE 'CREATE OR REPLACE VIEW ' END ||
+             quote_ident($1) || '.' || quote_ident($2) || ' AS' || chr(10) ||
+             pg_get_viewdef($4::oid, true) || ';' AS show_create_view`,
+          [schemaName, tableName, relationType, relation.rows[0].oid],
+        );
+        return createView.rows[0] ?? {};
+      }
+      return await this.#getShowCreateTable(tableName, schemaName);
     }
+
+    const [getTables, getRoutines, getViews, getTriggers] = await Promise.all([
+      this.connection.query(
+        `SELECT table_schema, table_name FROM information_schema.tables WHERE table_schema = $1 AND table_type = 'BASE TABLE'`,
+        [schemaName],
+      ),
+      this.connection.query(
+        `SELECT p.proname AS routine_name, p.prokind, pg_get_functiondef(p.oid) AS create_routine
+         FROM pg_proc p
+         JOIN pg_namespace n ON n.oid = p.pronamespace
+         WHERE n.nspname = $1 AND p.prokind IN ('f', 'p')`,
+        [schemaName],
+      ),
+      this.connection.query(
+        `SELECT c.relname AS view_name,
+                'CREATE OR REPLACE VIEW ' || quote_ident(n.nspname) || '.' || quote_ident(c.relname) ||
+                ' AS' || chr(10) || pg_get_viewdef(c.oid, true) || ';' AS create_view
+         FROM pg_class c
+         JOIN pg_namespace n ON n.oid = c.relnamespace
+         WHERE n.nspname = $1 AND c.relkind = 'v'`,
+        [schemaName],
+      ),
+      this.connection.query(
+        `SELECT t.tgname AS trigger_name, pg_get_triggerdef(t.oid, true) || ';' AS create_trigger
+         FROM pg_trigger t
+         JOIN pg_class c ON c.oid = t.tgrelid
+         JOIN pg_namespace n ON n.oid = c.relnamespace
+         WHERE n.nspname = $1 AND NOT t.tgisinternal`,
+        [schemaName],
+      ),
+    ]);
+    return await Promise.all(
+      [
+        getTables.rows.map(async table => ({
+          table: table.table_name,
+          create_table: (await this.#getShowCreateTable(table.table_name, table.table_schema)).show_create_table,
+        })),
+        getRoutines.rows.map(routine =>
+          routine.prokind === 'p'
+            ? { procedure: routine.routine_name, create_procedure: routine.create_routine }
+            : { function: routine.routine_name, create_function: routine.create_routine },
+        ),
+        getViews.rows.map(view => ({ view: view.view_name, create_view: view.create_view })),
+        getTriggers.rows.map(trigger => ({
+          trigger: trigger.trigger_name,
+          create_trigger: trigger.create_trigger,
+        })),
+      ].flat(),
+    );
   }
   /** Close the client connection gracefully. */
   async close(): Promise<void> {

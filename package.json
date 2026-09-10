@@ -122,7 +122,8 @@
     "watch-json": "chokidar \"src/schemas/**/*.json\" -c \"npm run copy-schema\"",
     "copy-files": "npm run copy-schema && npm run copy-docs",
     "copy-schema": "cp -r \"src/schemas/\" out",
-    "copy-docs": "cp -r \"src/docs/\" out"
+    "copy-docs": "cp -r \"src/docs/\" out",
+    "inspect": "npx --yes @modelcontextprotocol/inspector@latest"
   },
   "devDependencies": {
     "@types/mime-types": "^3.0.0",

@@ -4,6 +4,8 @@ The SQL Select tool allows you to perform `SELECT` queries on your connected SQL
 
 > ⚠️ **`CALL` statements are not `SELECT` statements.** Sending `CALL my_proc()` to this tool will always fail with a validation error. Stored procedure calls MUST use the `mutation` tool.
 
+**ALWAYS** select the least number of columns necessary to achieve your goal. Selecting too many columns or all columns, can lead to performance issues and may return more data than needed, which can be overwhelming and inefficient. Use the #tool:data-store/schema tool if you don't know what columns are available.
+
 ## SQL SELECT Tool Payload
 
 The payload for the `SELECT` supports the following parameters:

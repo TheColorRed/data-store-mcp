@@ -191,33 +191,55 @@ export class MySQL extends SqlDataSource {
     }
 
     const [database] = (await this.connection?.query('SELECT DATABASE() AS current_db')) ?? [];
-    const currentDb = (database as any).current_db ?? this.connectionConfig.options.database ?? '';
+    const currentDb =
+      (database as Record<string, string>[])[0]?.current_db ?? this.connectionConfig.options.database ?? '';
+
     // Get all table schemas if no table name is provided
-    const [tablesResult, proceduresResult, functionsResult] = await Promise.all([
-      this.connection?.query('SHOW TABLES'),
+    const [tablesResult, proceduresResult, functionsResult, viewsResult, triggersResult] = await Promise.all([
+      this.connection?.query("SHOW FULL TABLES WHERE Table_type = 'BASE TABLE'"),
       this.connection?.query('SHOW PROCEDURE STATUS WHERE Db = ?', [currentDb]),
       this.connection?.query('SHOW FUNCTION STATUS WHERE Db = ?', [currentDb]),
+      this.connection?.query("SHOW FULL TABLES WHERE Table_type = 'VIEW'"),
+      this.connection?.query('SHOW TRIGGERS'),
     ]);
-    const tables = tablesResult ? tablesResult[0] : [];
-    const procedures = proceduresResult ? proceduresResult[0] : [];
-    const functions = functionsResult ? functionsResult[0] : [];
 
-    const tablePromises = (tables as any[]).map(async table => {
-      const tableName = Object.values(table)[0];
-      const [schema] = (await this.connection?.query('SHOW CREATE TABLE ??', [tableName])) ?? [];
-      return { tableName, schema };
-    });
-    const procedurePromises = (procedures as any[]).map(async proc => {
-      const procedureName = proc.Name;
-      const [schema] = (await this.connection?.query('SHOW CREATE PROCEDURE ??', [procedureName])) ?? [];
-      return { procedureName, schema };
-    });
-    const functionPromises = (functions as any[]).map(async func => {
-      const functionName = func.Name;
-      const [schema] = (await this.connection?.query('SHOW CREATE FUNCTION ??', [functionName])) ?? [];
-      return { functionName, schema };
-    });
-    return Promise.all([...tablePromises, ...procedurePromises, ...functionPromises]);
+    return await Promise.all(
+      [
+        (tablesResult?.[0] as any[]).map(async table => {
+          const tableName = String(Object.values(table)[0]);
+          const [rows] = (await this.connection?.query('SHOW CREATE TABLE ??', [tableName])) ?? [];
+          const createTable = (rows as Record<string, string>[])[0]?.['Create Table'] ?? '';
+          return { table: tableName, create_table: createTable };
+        }),
+        (proceduresResult?.[0] as any[]).map(async procedure => {
+          const procedureName = String(procedure.Name);
+          const [rows] = (await this.connection?.query('SHOW CREATE PROCEDURE ??', [procedureName])) ?? [];
+          const createProcedure = (rows as Record<string, string>[])[0]?.['Create Procedure'] ?? '';
+          return { procedure: procedureName, create_procedure: createProcedure };
+        }),
+        (functionsResult?.[0] as any[]).map(async func => {
+          const functionName = String(func.Name);
+          const [rows] = (await this.connection?.query('SHOW CREATE FUNCTION ??', [functionName])) ?? [];
+          const createFunction = (rows as Record<string, string>[])[0]?.['Create Function'] ?? '';
+          return { function: functionName, create_function: createFunction };
+        }),
+        (viewsResult?.[0] as any[]).map(async view => {
+          const viewName = String(Object.values(view)[0]);
+          const [rows] = (await this.connection?.query('SHOW CREATE VIEW ??', [viewName])) ?? [];
+          const createView = (rows as Record<string, string>[])[0]?.['Create View'] ?? '';
+          return { view: viewName, create_view: createView };
+        }),
+        (triggersResult?.[0] as any[]).map(async trigger => {
+          const triggerName = String(trigger.Trigger);
+          const [rows] = (await this.connection?.query('SHOW CREATE TRIGGER ??', [triggerName])) ?? [];
+          const createTrigger =
+            (rows as Record<string, string>[])[0]?.['SQL Original Statement'] ??
+            (rows as Record<string, string>[])[0]?.['Create Trigger'] ??
+            '';
+          return { trigger: triggerName, create_trigger: createTrigger };
+        }),
+      ].flat(),
+    );
   }
   /**
    * Close the underlying connection when present.
