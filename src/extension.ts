@@ -27,7 +27,7 @@ export function activate(context: vscode.ExtensionContext) {
       return [
         new vscode.McpStdioServerDefinition('Data Store', 'node', [
           '--experimental-sqlite',
-          path.join(__dirname, 'mcp', 'server.js'),
+          path.join(__dirname, 'mcp', 'server.cjs'),
           `${JSON.stringify(folders.map(folder => folder.uri.fsPath))}`,
           __dirname,
         ]),

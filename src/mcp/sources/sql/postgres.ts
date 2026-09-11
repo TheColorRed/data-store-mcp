@@ -222,23 +222,23 @@ export class Postgres extends SqlDataSource {
       const result = await Promise.all([
         listTables &&
           this.connection.query(
-            `SELECT t.table_schema, t.table_name, obj_description(c.oid, 'pg_class') AS table_comment FROM information_schema.tables t JOIN pg_class c ON c.relname = t.table_name JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = t.table_schema WHERE t.table_type = 'BASE TABLE' AND t.table_schema NOT IN ('pg_catalog', 'information_schema') AND t.table_schema NOT LIKE 'pg_toast%'`,
+            `SELECT t.table_name AS "table", obj_description(c.oid, 'pg_class') AS comment FROM information_schema.tables t JOIN pg_class c ON c.relname = t.table_name JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = t.table_schema WHERE t.table_type = 'BASE TABLE' AND t.table_schema NOT IN ('pg_catalog', 'information_schema') AND t.table_schema NOT LIKE 'pg_toast%'`,
           ),
         listProcedures &&
           this.connection.query(
-            `SELECT r.routine_schema, r.routine_name, obj_description(p.oid, 'pg_proc') AS routine_comment FROM information_schema.routines r JOIN pg_proc p ON p.proname = r.routine_name JOIN pg_namespace n ON n.oid = p.pronamespace AND n.nspname = r.routine_schema WHERE r.routine_type = 'PROCEDURE' AND r.routine_schema NOT IN ('pg_catalog', 'information_schema')`,
+            `SELECT r.routine_name AS "procedure", obj_description(p.oid, 'pg_proc') AS comment FROM information_schema.routines r JOIN pg_proc p ON p.proname = r.routine_name JOIN pg_namespace n ON n.oid = p.pronamespace AND n.nspname = r.routine_schema WHERE r.routine_type = 'PROCEDURE' AND r.routine_schema NOT IN ('pg_catalog', 'information_schema')`,
           ),
         listFunctions &&
           this.connection.query(
-            `SELECT r.routine_schema, r.routine_name, obj_description(p.oid, 'pg_proc') AS routine_comment FROM information_schema.routines r JOIN pg_proc p ON p.proname = r.routine_name JOIN pg_namespace n ON n.oid = p.pronamespace AND n.nspname = r.routine_schema WHERE r.routine_type = 'FUNCTION' AND r.routine_schema NOT IN ('pg_catalog', 'information_schema')`,
+            `SELECT r.routine_name AS "function", obj_description(p.oid, 'pg_proc') AS comment FROM information_schema.routines r JOIN pg_proc p ON p.proname = r.routine_name JOIN pg_namespace n ON n.oid = p.pronamespace AND n.nspname = r.routine_schema WHERE r.routine_type = 'FUNCTION' AND r.routine_schema NOT IN ('pg_catalog', 'information_schema')`,
           ),
         listViews &&
           this.connection.query(
-            `SELECT v.table_schema, v.table_name, obj_description(c.oid, 'pg_class') AS view_comment, v.is_updatable FROM information_schema.views v JOIN pg_class c ON c.relname = v.table_name JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = v.table_schema WHERE v.table_schema NOT IN ('pg_catalog', 'information_schema') AND v.table_schema NOT LIKE 'pg_toast%'`,
+            `SELECT v.table_name AS "view", obj_description(c.oid, 'pg_class') AS comment FROM information_schema.views v JOIN pg_class c ON c.relname = v.table_name JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = v.table_schema WHERE v.table_schema NOT IN ('pg_catalog', 'information_schema') AND v.table_schema NOT LIKE 'pg_toast%'`,
           ),
         listTriggers &&
           this.connection.query(
-            `SELECT trigger_schema, trigger_name, event_manipulation, event_object_table, action_statement, action_timing FROM information_schema.triggers WHERE trigger_schema NOT IN ('pg_catalog', 'information_schema') AND trigger_schema NOT LIKE 'pg_toast%'`,
+            `SELECT trigger_name AS "trigger", '' AS comment FROM information_schema.triggers WHERE trigger_schema NOT IN ('pg_catalog', 'information_schema') AND trigger_schema NOT LIKE 'pg_toast%'`,
           ),
       ]);
       return this.buildSchemaResult(

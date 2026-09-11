@@ -117,6 +117,22 @@ export class SQLite<P extends DatabasePayloadBase> extends SqlDataSource<P> {
     return this.run(this.payload.sql, this.payload.params);
   }
 
+  private getTableDefinitions(tableName?: string): { table: string; create_table: string }[] {
+    const tables = this.all(
+      `SELECT name, sql FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'${tableName ? ' AND name=?' : ''}`,
+      tableName ? [tableName] : undefined,
+    ) as Record<string, any>[];
+
+    return tables.map(table => {
+      const indexes = this.all(
+        `SELECT sql FROM sqlite_master WHERE type='index' AND tbl_name=? AND sql IS NOT NULL ORDER BY name`,
+        [table.name],
+      ) as Record<string, any>[];
+      const statements = [table.sql, ...indexes.map(index => index.sql)].filter(Boolean);
+      return { table: table.name, create_table: statements.join(';\n') };
+    });
+  }
+
   /**
    * Return the schema of the database or a specific table if `tableName` is provided in the payload.
    * @param payload action payload with optional `tableName`
@@ -124,30 +140,59 @@ export class SQLite<P extends DatabasePayloadBase> extends SqlDataSource<P> {
   async showSchema(): Promise<any> {
     const tableName = this.payload.tableName ?? '';
     const listTables = this.payload.listTables;
+    const listProcedures = this.payload.listProcedures;
+    const listFunctions = this.payload.listFunctions;
     const listViews = this.payload.listViews;
     const listTriggers = this.payload.listTriggers;
 
-    if (listTables || listViews || listTriggers) {
+    if (listTables || listProcedures || listFunctions || listViews || listTriggers) {
       return {
         ...(listTables
-          ? { tables: this.all(`SELECT name, sql FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'`) }
+          ? {
+              tables: (
+                this.all(`SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'`) as Record<
+                  string,
+                  any
+                >[]
+              ).map(table => ({ table: table.name, comment: '' })),
+            }
           : {}),
-        ...(listViews ? { views: this.all(`SELECT name, sql FROM sqlite_master WHERE type='view'`) } : {}),
+        ...(listProcedures ? { procedures: [] } : {}),
+        ...(listFunctions ? { functions: [] } : {}),
+        ...(listViews
+          ? {
+              views: (this.all(`SELECT name FROM sqlite_master WHERE type='view'`) as Record<string, any>[]).map(
+                view => ({
+                  view: view.name,
+                  comment: '',
+                }),
+              ),
+            }
+          : {}),
         ...(listTriggers
           ? {
-              triggers: this.all(
-                `SELECT name, tbl_name AS table_name, sql FROM sqlite_master WHERE type='trigger' AND name NOT LIKE 'sqlite_%'`,
-              ),
+              triggers: (
+                this.all(`SELECT name FROM sqlite_master WHERE type='trigger' AND name NOT LIKE 'sqlite_%'`) as Record<
+                  string,
+                  any
+                >[]
+              ).map(trigger => ({ trigger: trigger.name, comment: '' })),
             }
           : {}),
       };
     }
 
-    if (tableName)
-      return this.all(`SELECT * FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name=?`, [
-        tableName,
-      ]);
-    return this.all(`SELECT * FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'`);
+    if (tableName) return this.getTableDefinitions(tableName)[0] ?? {};
+
+    const views = this.all(`SELECT name, sql FROM sqlite_master WHERE type='view'`) as Record<string, any>[];
+    const triggers = this.all(
+      `SELECT name, sql FROM sqlite_master WHERE type='trigger' AND name NOT LIKE 'sqlite_%'`,
+    ) as Record<string, any>[];
+    return [
+      ...this.getTableDefinitions(),
+      ...views.map(view => ({ view: view.name, create_view: view.sql })),
+      ...triggers.map(trigger => ({ trigger: trigger.name, create_trigger: trigger.sql })),
+    ];
   }
 
   /** Close the sqlite database handle cleanly. */

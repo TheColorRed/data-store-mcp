@@ -372,7 +372,7 @@ This should be an array or object, depending on the database driver.
         .boolean()
         .optional()
         .describe(
-          'Optional flag to list all tables in the database. If set to true, the tool will return a list of all tables without column details. This is used for better schema inference and is not required for query execution.',
+          'Optional flag to list all tables in the database. If set to true, the tool returns table names and provider-specific table definitions when available. This is used for better schema inference and is not required for query execution.',
         ),
       listProcedures: z
         .boolean()

@@ -2,6 +2,7 @@
 .github/**
 .vscode-test/**
 .venv/**
+node_modules/**
 src/**
 scripts/**
 .gitignore

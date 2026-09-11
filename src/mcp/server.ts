@@ -388,6 +388,13 @@ server.tool(
   },
 );
 
-const transport = new StdioServerTransport();
-await server.connect(transport);
-console.error(`Data Source MCP Server is running on stdio.`);
+const startServer = async () => {
+  const transport = new StdioServerTransport();
+  await server.connect(transport);
+  console.error(`Data Source MCP Server is running on stdio.`);
+};
+
+startServer().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});

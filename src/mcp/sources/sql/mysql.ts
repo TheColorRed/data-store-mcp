@@ -143,31 +143,31 @@ export class MySQL extends SqlDataSource {
       const results = await Promise.all([
         listTables &&
           this.connection?.query(`
-            SELECT TABLE_SCHEMA, TABLE_NAME, TABLE_COMMENT
+            SELECT TABLE_NAME AS \`table\`, TABLE_COMMENT AS comment
             FROM INFORMATION_SCHEMA.TABLES
             WHERE TABLE_SCHEMA NOT IN('mysql', 'sys', 'information_schema', 'performance_schema')
           `),
         listProcedures &&
           this.connection?.query(`
-            SELECT ROUTINE_SCHEMA, ROUTINE_NAME, ROUTINE_TYPE, ROUTINE_COMMENT
+            SELECT ROUTINE_NAME AS \`procedure\`, ROUTINE_COMMENT AS comment
             FROM INFORMATION_SCHEMA.ROUTINES
             WHERE ROUTINE_TYPE = 'PROCEDURE' AND ROUTINE_SCHEMA NOT IN('mysql', 'sys', 'information_schema', 'performance_schema')
           `),
         listFunctions &&
           this.connection?.query(`
-            SELECT ROUTINE_SCHEMA, ROUTINE_NAME, ROUTINE_TYPE, ROUTINE_COMMENT
+            SELECT ROUTINE_NAME AS \`function\`, ROUTINE_COMMENT AS comment
             FROM INFORMATION_SCHEMA.ROUTINES
             WHERE ROUTINE_TYPE = 'FUNCTION' AND ROUTINE_SCHEMA NOT IN('mysql', 'sys', 'information_schema', 'performance_schema')
           `),
         listViews &&
           this.connection?.query(`
-            SELECT TABLE_SCHEMA, TABLE_NAME, VIEW_DEFINITION, CHECK_OPTION, IS_UPDATABLE
+            SELECT TABLE_NAME AS \`view\`, '' AS comment
             FROM INFORMATION_SCHEMA.VIEWS
             WHERE TABLE_SCHEMA NOT IN('mysql', 'sys', 'information_schema', 'performance_schema')
           `),
         listTriggers &&
           this.connection?.query(`
-            SELECT TRIGGER_SCHEMA, TRIGGER_NAME, EVENT_MANIPULATION, EVENT_OBJECT_TABLE, ACTION_STATEMENT, ACTION_TIMING
+            SELECT TRIGGER_NAME AS \`trigger\`, '' AS comment
             FROM INFORMATION_SCHEMA.TRIGGERS
             WHERE TRIGGER_SCHEMA NOT IN('mysql', 'sys', 'information_schema', 'performance_schema')
           `),
